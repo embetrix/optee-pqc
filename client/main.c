@@ -88,17 +88,18 @@ static void print_id(const uint8_t *id)
 
 static int usage(void)
 {
-	fputs("Usage:\n"
-	      "  pqc_tz_client generate mlkem512|mlkem768|mlkem1024|mldsa44|mldsa65|mldsa87\n"
-	      "  pqc_tz_client list\n"
-	      "  pqc_tz_client public ID PUBLIC_KEY_FILE\n"
-	      "  pqc_tz_client delete ID\n"
-	      "  pqc_tz_client encap PUBLIC_KEY_FILE CIPHERTEXT_FILE SECRET_FILE\n"
-	      "  pqc_tz_client decap ID CIPHERTEXT_FILE SECRET_FILE\n"
-	      "  pqc_tz_client sign ID MESSAGE_FILE SIGNATURE_FILE [CONTEXT_FILE]\n"
-	      "  pqc_tz_client verify PUBLIC_KEY_FILE MESSAGE_FILE SIGNATURE_FILE [CONTEXT_FILE]\n"
-	      "Aliases: mlkem=mlkem768, mldsa=mldsa87. Output files must not exist. Messages are limited to 65536 bytes.\n",
-	      stderr);
+	fprintf(stderr,
+		"Usage:\n"
+		"  pqc_tz_client generate mlkem512|mlkem768|mlkem1024|mldsa44|mldsa65|mldsa87\n"
+		"  pqc_tz_client list\n"
+		"  pqc_tz_client public ID PUBLIC_KEY_FILE\n"
+		"  pqc_tz_client delete ID\n"
+		"  pqc_tz_client encap PUBLIC_KEY_FILE CIPHERTEXT_FILE SECRET_FILE\n"
+		"  pqc_tz_client decap ID CIPHERTEXT_FILE SECRET_FILE\n"
+		"  pqc_tz_client sign ID MESSAGE_FILE SIGNATURE_FILE [CONTEXT_FILE]\n"
+		"  pqc_tz_client verify PUBLIC_KEY_FILE MESSAGE_FILE SIGNATURE_FILE [CONTEXT_FILE]\n"
+		"Aliases: mlkem=mlkem768, mldsa=mldsa87. Output files must not exist. Messages are processed in chunks of up to %u bytes.\n",
+		(unsigned int)PQC_MAX_CHUNK_SIZE);
 	return EXIT_FAILURE;
 }
 
@@ -106,7 +107,7 @@ struct cli {
 	struct pqc_tz_client client;
 	uint8_t id[PQC_ID_SIZE], pk[PQC_MAX_PK_SIZE], ct[PQC_MAX_CT_SIZE];
 	uint8_t secret[PQC_SECRET_SIZE], signature[PQC_MAX_SIG_SIZE];
-	uint8_t message[PQC_MAX_MESSAGE], context[PQC_MAX_CONTEXT];
+	uint8_t message[PQC_MAX_CHUNK_SIZE], context[PQC_MAX_CONTEXT];
 	uint8_t page[PQC_LIST_PAGE_SIZE];
 };
 
@@ -280,30 +281,65 @@ static int command_decapsulate(struct cli *cli, int argc, char **args)
 		       : EXIT_SUCCESS;
 }
 
-static int read_message(struct cli *cli, int argc, char **args,
-			size_t *message_len, size_t *context_len)
+static int read_context(struct cli *cli, int argc, char **args,
+			size_t *context_len)
 {
 	*context_len = 0;
-	if (read_file(args[1], cli->message, sizeof(cli->message), message_len))
-		return -1;
 	if (argc == 4 &&
 	    read_file(args[3], cli->context, sizeof(cli->context), context_len))
 		return -1;
 	return 0;
 }
 
+static int update_message(struct cli *cli, const char *path, bool signing)
+{
+	FILE *file = fopen(path, "rb");
+	size_t length;
+	int failed = 0;
+
+	if (!file) {
+		perror(path);
+		return -1;
+	}
+	while ((length = fread(cli->message, 1, sizeof(cli->message), file))) {
+		TEEC_Result result =
+			signing ? pqc_sign_update(&cli->client, cli->message,
+						  length)
+				: pqc_verify_update(&cli->client, cli->message,
+						    length);
+
+		if (report_error(cli, result, false)) {
+			failed = 1;
+			break;
+		}
+	}
+	if (ferror(file)) {
+		fprintf(stderr, "Cannot read %s\n", path);
+		failed = 1;
+	}
+	if (fclose(file)) {
+		perror(path);
+		failed = 1;
+	}
+	/* On failure main closes the session, aborting the unfinished operation. */
+	return failed ? -1 : 0;
+}
+
 static int command_sign(struct cli *cli, int argc, char **args)
 {
-	size_t message_len, context_len, signature_len = sizeof(cli->signature);
+	size_t context_len, signature_len = sizeof(cli->signature);
 
 	if (key_id(args[0], cli->id) ||
-	    read_message(cli, argc, args, &message_len, &context_len) ||
-	    connect(cli))
+	    read_context(cli, argc, args, &context_len) || connect(cli))
 		return EXIT_FAILURE;
 	if (report_error(cli,
-			 pqc_sign_ex(&cli->client, cli->id, cli->message,
-				     message_len, cli->context, context_len,
-				     cli->signature, &signature_len),
+			 pqc_sign_init(&cli->client, cli->id, cli->context,
+				       context_len),
+			 false) ||
+	    update_message(cli, args[1], true) ||
+	    report_error(cli,
+			 pqc_sign_final(&cli->client, cli->signature,
+					&signature_len),
 			 false))
 		return EXIT_FAILURE;
 	return write_file(args[2], cli->signature, signature_len)
@@ -313,19 +349,22 @@ static int command_sign(struct cli *cli, int argc, char **args)
 
 static int command_verify(struct cli *cli, int argc, char **args)
 {
-	size_t message_len, context_len;
+	size_t context_len;
 	uint32_t algorithm;
 
 	if (read_public(args[0], cli->pk, false, &algorithm) ||
 	    read_exact(args[2], cli->signature, pqc_sig_size(algorithm)) ||
-	    read_message(cli, argc, args, &message_len, &context_len) ||
-	    connect(cli))
+	    read_context(cli, argc, args, &context_len) || connect(cli))
 		return EXIT_FAILURE;
 	if (report_error(cli,
-			 pqc_verify_ex(&cli->client, algorithm, cli->pk,
-				       pqc_pk_size(algorithm), cli->message,
-				       message_len, cli->context, context_len,
-				       cli->signature, pqc_sig_size(algorithm)),
+			 pqc_verify_init(&cli->client, algorithm, cli->pk,
+					 pqc_pk_size(algorithm), cli->context,
+					 context_len),
+			 false) ||
+	    update_message(cli, args[1], false) ||
+	    report_error(cli,
+			 pqc_verify_final(&cli->client, cli->signature,
+					  pqc_sig_size(algorithm)),
 			 false))
 		return EXIT_FAILURE;
 	puts("Signature verified");

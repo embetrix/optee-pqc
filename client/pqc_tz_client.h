@@ -15,6 +15,8 @@ struct pqc_tz_client {
 	bool open;
 	/* Origin of the most recent failing operation; local checks use API. */
 	uint32_t error_origin;
+	/* Owned reusable transfer buffers; do not copy an open client. */
+	TEEC_SharedMemory input, output;
 };
 const char *pqc_result_string(TEEC_Result result);
 const char *pqc_origin_string(uint32_t origin);
@@ -62,4 +64,26 @@ TEEC_Result pqc_verify_ex(struct pqc_tz_client *client, uint32_t algorithm,
 			  const uint8_t *message, size_t message_len,
 			  const uint8_t *context, size_t context_len,
 			  const uint8_t *signature, size_t signature_len);
+
+/* One multipart ML-DSA operation per session; serialize calls on each client.
+ * INIT copies the key/context. UPDATE accepts 0..PQC_MAX_CHUNK_SIZE bytes.
+ * Validation errors and SHORT_BUFFER preserve the operation. Once crypto
+ * finalization starts, FINAL consumes the operation even on failure.
+ * ABORT is idempotent; closing the session also wipes the operation.
+ * Existing one-shot functions retain their PQC_MAX_MESSAGE limit.
+ */
+TEEC_Result pqc_sign_init(struct pqc_tz_client *client, const uint8_t *id,
+			  const uint8_t *context, size_t context_len);
+TEEC_Result pqc_verify_init(struct pqc_tz_client *client, uint32_t algorithm,
+			    const uint8_t *public_key, size_t public_len,
+			    const uint8_t *context, size_t context_len);
+TEEC_Result pqc_sign_update(struct pqc_tz_client *client,
+			    const uint8_t *message, size_t length);
+TEEC_Result pqc_verify_update(struct pqc_tz_client *client,
+			      const uint8_t *message, size_t length);
+TEEC_Result pqc_sign_final(struct pqc_tz_client *client, uint8_t *signature,
+			   size_t *signature_len);
+TEEC_Result pqc_verify_final(struct pqc_tz_client *client,
+			     const uint8_t *signature, size_t signature_len);
+TEEC_Result pqc_dsa_abort(struct pqc_tz_client *client);
 #endif

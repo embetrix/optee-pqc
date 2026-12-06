@@ -61,6 +61,8 @@ if(PQC_BUILD_CLIENT)
     target_link_libraries(pqc_tz_client_lib PUBLIC "${PQC_TEEC_LIBRARY}")
     target_compile_options(pqc_tz_client_lib PRIVATE -Wall -Wextra -Werror)
     add_executable(pqc_tz_client client/main.c)
+    # Allow message files >= 2 GiB on 32-bit libc builds.
+    target_compile_definitions(pqc_tz_client PRIVATE _FILE_OFFSET_BITS=64)
     target_link_libraries(pqc_tz_client PRIVATE pqc_tz_client_lib)
     target_compile_options(pqc_tz_client PRIVATE -Wall -Wextra -Werror)
     install(TARGETS pqc_tz_client pqc_tz_client_lib
