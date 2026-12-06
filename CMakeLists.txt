@@ -3,6 +3,7 @@ project(optee_pqc VERSION 0.2.0 LANGUAGES C)
 
 option(PQC_BUILD_TA "Build the ARM32 or ARM64 OP-TEE TA using its own devkit" OFF)
 option(PQC_BUILD_CLIENT "Build the Linux libteec client" OFF)
+option(PQC_BUILD_TESTS "Build target-side multipart ML-DSA integration tests" OFF)
 option(PQC_LEANCRYPTO_ASM "Enable Leancrypto AArch64 assembly/NEON (requires TA float support)" OFF)
 set(PQC_MAX_CHUNK_SIZE "16384" CACHE STRING "Maximum multipart ML-DSA chunk size in bytes (1-65536)")
 set(PQC_TA_DEV_KIT "" CACHE PATH "Matching OP-TEE export-ta_arm32 or export-ta_arm64 directory")
@@ -16,6 +17,10 @@ if(NOT PQC_MAX_CHUNK_SIZE MATCHES "^[1-9][0-9]*$" OR PQC_MAX_CHUNK_SIZE GREATER 
     message(FATAL_ERROR "PQC_MAX_CHUNK_SIZE must be an integer from 1 to 65536")
 endif()
 configure_file(include/pqc_config.h.in generated/pqc_config.h @ONLY)
+
+if(PQC_BUILD_TESTS AND NOT PQC_BUILD_CLIENT)
+    message(FATAL_ERROR "PQC_BUILD_TESTS requires PQC_BUILD_CLIENT=ON")
+endif()
 
 if(PQC_BUILD_TA)
     if(NOT EXISTS "${PQC_TA_DEV_KIT}/mk/ta_dev_kit.mk")
@@ -65,6 +70,12 @@ if(PQC_BUILD_CLIENT)
     target_compile_definitions(pqc_tz_client PRIVATE _FILE_OFFSET_BITS=64)
     target_link_libraries(pqc_tz_client PRIVATE pqc_tz_client_lib)
     target_compile_options(pqc_tz_client PRIVATE -Wall -Wextra -Werror)
+    if(PQC_BUILD_TESTS)
+        add_executable(pqc_tz_multipart_test tests/multipart.c)
+        target_link_libraries(pqc_tz_multipart_test PRIVATE pqc_tz_client_lib)
+        target_compile_options(pqc_tz_multipart_test PRIVATE -Wall -Wextra -Werror)
+        install(TARGETS pqc_tz_multipart_test RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    endif()
     install(TARGETS pqc_tz_client pqc_tz_client_lib
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
         ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")

@@ -10,7 +10,7 @@ export LC_ALL=C
 if [ "$#" -ne 0 ]; then
     echo "Usage: pqc-tz-test"
     echo "Test all six algorithms and delete the test keys and working files"
-    echo "Benchmark signing/verifying from 0 to 65536 bytes and fixed-size KEM inputs"
+    echo "Benchmark signing/verifying from 0 to 1048576 bytes and fixed-size KEM inputs"
     echo "PQC_BENCH_RUNS=5: measured runs per case (1-1000), plus one warm-up"
     echo "PQC_BENCH_DIR: new directory for CSV reports (default: temporary directory)"
     echo "PQC_TZ_TIMING=0: correctness tests only, without benchmarks"
@@ -87,11 +87,22 @@ benchmark_command() {
         fail "benchmark $algorithm $bench_operation failed"
     fi
     if ! bench_ms=$(awk -v operation="$bench_operation" '
-        $1 == "pqc_tz_client:" && $2 == operation &&
+        $1 == "pqc_tz_client:" &&
+        ($2 == operation || $2 == operation "-init" ||
+         $2 == operation "-update" || $2 == operation "-final") &&
         $3 == "invoke" && $4 == "time:" &&
         $5 ~ /^[0-9]+\.[0-9]+$/ && $6 == "ms" &&
-        $7 == "(result=0x00000000)" { value = $5; count++ }
-        END { if (count != 1) exit 1; print value }
+        $7 == "(result=0x00000000)" {
+            value += $5; count++
+            if ($2 == operation "-init") init++
+            if ($2 == operation "-final") final++
+        }
+        END {
+            if (operation == "sign" || operation == "verify") {
+                if (init != 1 || final != 1) exit 1
+            } else if (count != 1) exit 1
+            printf "%.3f\n", value
+        }
     ' "$work/bench-stderr"); then
         cat "$work/bench-stderr" >&2
         fail "missing or ambiguous timing for $algorithm $bench_operation"
@@ -104,8 +115,7 @@ benchmark_command() {
 }
 
 benchmark_signatures() {
-    # Keep the upper bound in sync with PQC_MAX_MESSAGE in pqc_protocol.h.
-    for message_bytes in 0 1 32 256 1024 4096 16384 32768 65536; do
+    for message_bytes in 0 1 32 256 1024 4096 16384 32768 65536 65537 1048576; do
         echo "Benchmarking $algorithm: $message_bytes message bytes"
         if [ "$message_bytes" -eq 0 ]; then
             : > "$test_dir/bench-message"
@@ -167,7 +177,7 @@ benchmark_report() {
         }
         END { emit() }
     ' "$work/sorted" > "$results_dir/summary.csv"
-    printf '\nInvocation time in milliseconds (lower is faster)\n'
+    printf '\nCumulative invocation time in milliseconds (lower is faster)\n'
     echo "One warm-up excluded per case; $bench_runs measured runs; zero-filled messages, no context."
     echo "Includes invocation overhead and TA storage access; excludes session setup and client file I/O."
     awk -F, '
@@ -233,6 +243,16 @@ for algorithm in mldsa44 mldsa65 mldsa87 mlkem512 mlkem768 mlkem1024; do
             expect_error 0xffff3072 pqc_tz_client verify \
                 "$test_dir/public" "$test_dir/message" \
                 "$test_dir/context-signature" "$test_dir/changed-context"
+            # Multipart boundaries are correctness tests, even with timing off.
+            for message_bytes in 0 1 65535 65536 65537 1048577; do
+                dd if=/dev/zero of="$test_dir/large-message" \
+                    bs=1 count=0 seek="$message_bytes" 2>/dev/null
+                rm -f "$test_dir/large-signature"
+                pqc_tz_client sign "$key_id" "$test_dir/large-message" \
+                    "$test_dir/large-signature" "$test_dir/context"
+                pqc_tz_client verify "$test_dir/public" "$test_dir/large-message" \
+                    "$test_dir/large-signature" "$test_dir/context"
+            done
             if [ "$PQC_TZ_TIMING" = 1 ]; then
                 benchmark_signatures
             fi
