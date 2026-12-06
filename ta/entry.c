@@ -53,6 +53,7 @@ void TA_CloseSessionEntryPoint(void *ctx)
 {
 	struct pqc_session *session = ctx;
 
+	pqc_session_abort(session);
 	TEE_FreePersistentObjectEnumerator(session->enumerator);
 	TEE_Free(session);
 }

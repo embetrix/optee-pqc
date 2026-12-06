@@ -224,6 +224,119 @@ static int dsa_context(struct lc_dilithium_ctx **ctx, const uint8_t *context,
 	return error;
 }
 
+struct pqc_crypto_dsa {
+	struct lc_dilithium_ctx *ctx;
+	union {
+		struct lc_dilithium_sk sk;
+		struct lc_dilithium_pk pk;
+	} key;
+	/* leancrypto retains the user context pointer. Own it across calls. */
+	uint8_t context[PQC_MAX_CONTEXT];
+	uint32_t algorithm;
+	bool signing;
+};
+
+void pqc_crypto_dsa_free(struct pqc_crypto_dsa *operation)
+{
+	if (operation) {
+		lc_dilithium_ctx_zero_free(operation->ctx);
+		pqc_wipe_free(operation, sizeof(*operation));
+	}
+}
+
+TEE_Result pqc_crypto_dsa_init(struct pqc_crypto_dsa **operation, bool signing,
+			       uint32_t algorithm, const uint8_t *key,
+			       const uint8_t *context, size_t context_len)
+{
+	struct pqc_crypto_dsa *s;
+	int error;
+
+	*operation = NULL;
+	if (!pqc_sig_size(algorithm) || context_len > PQC_MAX_CONTEXT)
+		return TEE_ERROR_BAD_PARAMETERS;
+	s = TEE_Malloc(sizeof(*s), TEE_MALLOC_FILL_ZERO);
+	if (!s)
+		return TEE_ERROR_OUT_OF_MEMORY;
+	s->algorithm = algorithm;
+	s->signing = signing;
+	if (context_len)
+		TEE_MemMove(s->context, context, context_len);
+	error = dsa_context(&s->ctx, s->context, context_len);
+	if (error)
+		goto fail;
+	if (signing) {
+		error = lc_dilithium_sk_load(&s->key.sk, key,
+					     pqc_sk_size(algorithm));
+		if (!error)
+			error = lc_dilithium_sign_init(s->ctx, &s->key.sk);
+	} else {
+		error = lc_dilithium_pk_load(&s->key.pk, key,
+					     pqc_pk_size(algorithm));
+		if (!error)
+			error = lc_dilithium_verify_init(s->ctx, &s->key.pk);
+	}
+	if (error)
+		goto fail;
+	*operation = s;
+	return TEE_SUCCESS;
+fail:
+	pqc_crypto_dsa_free(s);
+	return convert(error);
+}
+
+TEE_Result pqc_crypto_dsa_update(struct pqc_crypto_dsa *operation,
+				 const uint8_t *message, size_t length)
+{
+	return convert(operation->signing
+			       ? lc_dilithium_sign_update(operation->ctx,
+							  message, length)
+			       : lc_dilithium_verify_update(operation->ctx,
+							    message, length));
+}
+
+TEE_Result pqc_crypto_dsa_sign_final(struct pqc_crypto_dsa *operation,
+				     uint8_t *signature)
+{
+	struct lc_dilithium_sig *sig;
+	uint8_t *bytes;
+	size_t length;
+	int error;
+
+	sig = TEE_Malloc(sizeof(*sig), TEE_MALLOC_FILL_ZERO);
+	if (!sig)
+		return TEE_ERROR_OUT_OF_MEMORY;
+	error = lc_dilithium_sign_final(sig, operation->ctx, &operation->key.sk,
+					lc_seeded_rng);
+	if (!error)
+		error = lc_dilithium_sig_ptr(&bytes, &length, sig);
+	if (!error) {
+		if (length != pqc_sig_size(operation->algorithm))
+			error = -EFAULT;
+		else
+			TEE_MemMove(signature, bytes, length);
+	}
+	pqc_wipe_free(sig, sizeof(*sig));
+	return convert(error);
+}
+
+TEE_Result pqc_crypto_dsa_verify_final(struct pqc_crypto_dsa *operation,
+				       const uint8_t *signature)
+{
+	struct lc_dilithium_sig *sig;
+	int error;
+
+	sig = TEE_Malloc(sizeof(*sig), TEE_MALLOC_FILL_ZERO);
+	if (!sig)
+		return TEE_ERROR_OUT_OF_MEMORY;
+	error = lc_dilithium_sig_load(sig, signature,
+				      pqc_sig_size(operation->algorithm));
+	if (!error)
+		error = lc_dilithium_verify_final(sig, operation->ctx,
+						  &operation->key.pk);
+	pqc_wipe_free(sig, sizeof(*sig));
+	return convert(error);
+}
+
 TEE_Result pqc_crypto_sign(uint32_t algorithm, const uint8_t *private_key,
 			   const uint8_t *context, size_t context_len,
 			   const uint8_t *message, size_t message_len,

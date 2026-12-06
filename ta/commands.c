@@ -200,11 +200,119 @@ static TEE_Result handle_verify(uint32_t algorithm, const uint8_t *in,
 				 parsed.message, parsed.message_len);
 }
 
+void pqc_session_abort(struct pqc_session *session)
+{
+	pqc_crypto_dsa_free(session->dsa);
+	session->dsa = NULL;
+	session->dsa_algorithm = 0;
+	session->dsa_signing = false;
+	session->dsa_bytes = 0;
+}
+
+static TEE_Result dsa_init(struct pqc_session *session, bool signing,
+			   const uint8_t *in, size_t length, size_t *size)
+{
+	struct pqc_key *key = NULL;
+	uint32_t algorithm = 0;
+	size_t prefix = PQC_ID_SIZE, context_len;
+	TEE_Result result;
+
+	if (session->dsa)
+		return TEE_ERROR_BAD_STATE;
+	if (!signing) {
+		if (length < 4 || !pqc_sig_size(pqc_get32(in)))
+			return TEE_ERROR_BAD_PARAMETERS;
+		algorithm = pqc_get32(in);
+		prefix = 4 + pqc_pk_size(algorithm);
+	}
+	if (length < prefix + 4)
+		return TEE_ERROR_BAD_PARAMETERS;
+	context_len = pqc_get32(in + prefix);
+	if (context_len > PQC_MAX_CONTEXT || length != prefix + 4 + context_len)
+		return TEE_ERROR_BAD_PARAMETERS;
+	if (signing) {
+		result = pqc_store_load(in, &key);
+		if (result)
+			return result;
+		algorithm = pqc_key_algorithm(key);
+	}
+	result = pqc_crypto_dsa_init(&session->dsa, signing, algorithm,
+				     signing ? pqc_key_private(key) : in + 4,
+				     in + prefix + 4, context_len);
+	pqc_key_free(key);
+	if (!result) {
+		session->dsa_algorithm = algorithm;
+		session->dsa_signing = signing;
+		session->dsa_bytes = 0;
+		*size = 0;
+	}
+	return result;
+}
+
+static TEE_Result dsa_update(struct pqc_session *session, bool signing,
+			     const uint8_t *in, size_t length, size_t *size)
+{
+	TEE_Result result;
+
+	if (!session->dsa || session->dsa_signing != signing)
+		return TEE_ERROR_BAD_STATE;
+	if (length > PQC_MAX_CHUNK_SIZE ||
+	    length > UINT64_MAX - session->dsa_bytes)
+		return TEE_ERROR_BAD_PARAMETERS;
+	result = pqc_crypto_dsa_update(session->dsa, in, length);
+	if (result)
+		pqc_session_abort(session);
+	else
+		session->dsa_bytes += length;
+	*size = 0;
+	return result;
+}
+
+static TEE_Result dsa_final(struct pqc_session *session, bool signing,
+			    const uint8_t *in, size_t length, uint8_t *out,
+			    size_t *size)
+{
+	size_t signature_len;
+	TEE_Result result;
+
+	if (!session->dsa || session->dsa_signing != signing)
+		return TEE_ERROR_BAD_STATE;
+	signature_len = pqc_sig_size(session->dsa_algorithm);
+	if (length != (signing ? 0 : signature_len))
+		return TEE_ERROR_BAD_PARAMETERS;
+	/* Finalization consumes the hash state. Check capacity before calling it. */
+	result = output_size(size, signing ? signature_len : 0);
+	if (result)
+		return result;
+	result = signing ? pqc_crypto_dsa_sign_final(session->dsa, out)
+			 : pqc_crypto_dsa_verify_final(session->dsa, in);
+	pqc_session_abort(session);
+	return result;
+}
+
 TEE_Result pqc_execute(struct pqc_session *session, uint32_t command,
 		       const uint8_t *input, size_t length, uint8_t *output,
 		       size_t *size)
 {
 	switch (command) {
+	case PQC_SIGN_INIT:
+	case PQC_VERIFY_INIT:
+		return dsa_init(session, command == PQC_SIGN_INIT, input,
+				length, size);
+	case PQC_SIGN_UPDATE:
+	case PQC_VERIFY_UPDATE:
+		return dsa_update(session, command == PQC_SIGN_UPDATE, input,
+				  length, size);
+	case PQC_SIGN_FINAL:
+	case PQC_VERIFY_FINAL:
+		return dsa_final(session, command == PQC_SIGN_FINAL, input,
+				 length, output, size);
+	case PQC_DSA_ABORT:
+		if (length)
+			return TEE_ERROR_BAD_PARAMETERS;
+		pqc_session_abort(session);
+		*size = 0;
+		return TEE_SUCCESS;
 	case PQC_GENERATE:
 		return handle_generate(input, length, output, size);
 	case PQC_LIST:

@@ -59,7 +59,22 @@ enum pqc_command {
 	PQC_VERIFY,
 	/* Explicit algorithm prefix; commands 1-8 keep their original framing. */
 	PQC_ENCAPSULATE_ALG,
-	PQC_VERIFY_ALG
+	PQC_VERIFY_ALG,
+	/* Multipart ML-DSA commands preserve the existing protocol and stored keys.
+	 * INIT: key ID || LE32(context length) || context (sign), or
+	 * LE32(algorithm) || public key || LE32(context length) || context.
+	 * UPDATE: raw message bytes, at most PQC_MAX_CHUNK_SIZE per invocation.
+	 * SIGN_FINAL: empty input, raw signature output.
+	 * VERIFY_FINAL: raw signature input, empty output.
+	 * ABORT: empty input/output; succeeds even when idle.
+	 */
+	PQC_SIGN_INIT,
+	PQC_VERIFY_INIT,
+	PQC_SIGN_UPDATE,
+	PQC_VERIFY_UPDATE,
+	PQC_SIGN_FINAL,
+	PQC_VERIFY_FINAL,
+	PQC_DSA_ABORT
 };
 
 /* Wire integers are little endian, never native structs. */

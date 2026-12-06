@@ -24,4 +24,16 @@ TEE_Result pqc_crypto_verify(uint32_t algorithm, const uint8_t *public_key,
 			     size_t context_len, const uint8_t *message,
 			     size_t message_len);
 void pqc_wipe_free(void *buffer, size_t size);
+
+struct pqc_crypto_dsa;
+TEE_Result pqc_crypto_dsa_init(struct pqc_crypto_dsa **operation, bool signing,
+			       uint32_t algorithm, const uint8_t *key,
+			       const uint8_t *context, size_t context_len);
+TEE_Result pqc_crypto_dsa_update(struct pqc_crypto_dsa *operation,
+				 const uint8_t *message, size_t length);
+TEE_Result pqc_crypto_dsa_sign_final(struct pqc_crypto_dsa *operation,
+				     uint8_t *signature);
+TEE_Result pqc_crypto_dsa_verify_final(struct pqc_crypto_dsa *operation,
+				       const uint8_t *signature);
+void pqc_crypto_dsa_free(struct pqc_crypto_dsa *operation);
 #endif
