@@ -12,8 +12,6 @@ interface. Private keys stay in the TA. KEM shared secrets are returned to Linux
 | ML-KEM | [203](https://csrc.nist.gov/pubs/fips/203/final) | 512, 768, 1024 | Key generation, encapsulation, decapsulation |
 | ML-DSA | [204](https://csrc.nist.gov/pubs/fips/204/final) | 44, 65, 87 | Key generation, signing, verification |
 
-> Experimental. Do not use in production. See [Security limitations](#security-limitations).
-
 ## Build
 
 ### Prerequisites
@@ -69,6 +67,9 @@ pqc_tz_client list
 pqc_tz_client public ID PUBLIC_KEY
 pqc_tz_client delete ID
 ```
+
+All callers with TA access can use or delete any stored key. Preserve the REE
+storage files across reboots to retain keys.
 
 ### Encapsulate and decapsulate
 
@@ -148,10 +149,3 @@ Set `PQC_TZ_TIMING=1` to print timing for individual invocations.
 
 Build with `-DPQC_BUILD_CLIENT=ON -DPQC_BUILD_TESTS=ON` and run
 `pqc_tz_multipart_test` on the target for multipart API tests.
-
-## Security limitations
-
-- All callers can use or delete any stored key.
-- REE storage has no rollback protection.
-- Storage files must be preserved across reboots to retain keys.
-- Linux is responsible for protecting returned shared secrets.
