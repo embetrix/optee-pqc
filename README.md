@@ -94,15 +94,26 @@ cmp sender-secret.bin recipient-secret.bin
 
 ### Sign and verify
 
-Use an ML-DSA key for signatures. The context file is optional.
+Use an ML-DSA key for signatures. The context file is optional and may contain
+up to 255 bytes.
 
 ```sh
 pqc_tz_client sign ID MESSAGE SIGNATURE [CONTEXT]
 pqc_tz_client verify PUBLIC_KEY MESSAGE SIGNATURE [CONTEXT]
 ```
 
+Messages use bounded-memory chunks (16 KiB by default). Set
+`-DPQC_MAX_CHUNK_SIZE=16384` in CMake (1–65536 bytes); use the same value for
+the client and TA builds.
+
 For integration into a Linux application, use the C API in
-[pqc_tz_client.h](client/pqc_tz_client.h).
+[pqc_tz_client.h](client/pqc_tz_client.h): `pqc_sign_init/update/final` or
+`pqc_verify_init/update/final`, with updates of at most `PQC_MAX_CHUNK_SIZE` bytes.
+Each session supports one multipart operation; `pqc_dsa_abort` cancels it.
+Existing one-shot APIs retain their 64 KiB message limit.
+
+Deploy the updated TA and rebuild applications against the updated client library
+and header.
 
 ## Tests and benchmarks
 
@@ -121,9 +132,10 @@ PQC_BENCH_RUNS=50 PQC_BENCH_DIR=./results \
 PQC_TZ_TIMING=0 pqc-tz-test.sh
 ```
 
-The suite covers all six parameter sets, with ML-DSA messages from 0 to 64 KiB
-and fixed-size ML-KEM inputs. By default, each benchmark case runs once to warm
-up, followed by five measured runs. The TA stays alive between calls.
+The suite covers all six parameter sets, including ML-DSA messages above 1 MiB.
+Benchmarks use ML-DSA messages from 0 to 1 MiB and fixed-size ML-KEM inputs.
+By default, each case runs once to warm up, followed by five measured runs.
+The TA stays alive between calls.
 
 Results include minimum, median, average and maximum times in milliseconds.
 The script saves `summary.csv` and `samples.csv` to the printed report directory.
@@ -131,7 +143,11 @@ The script saves `summary.csv` and `samples.csv` to the printed report directory
 reports go to a temporary directory. Test keys and working files are removed.
 
 Timing includes command invocation and TA execution, excluding session setup and
-client file I/O. Set `PQC_TZ_TIMING=1` to print timing for individual client commands.
+client file I/O. Multipart timings sum init, updates, and finalization.
+Set `PQC_TZ_TIMING=1` to print timing for individual invocations.
+
+Build with `-DPQC_BUILD_CLIENT=ON -DPQC_BUILD_TESTS=ON` and run
+`pqc_tz_multipart_test` on the target for multipart API tests.
 
 ## Security limitations
 
