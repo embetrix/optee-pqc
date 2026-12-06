@@ -1,0 +1,5 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+#ifndef PQC_CONFIG_H
+#define PQC_CONFIG_H
+#define PQC_MAX_CHUNK_SIZE @PQC_MAX_CHUNK_SIZE@u
+#endif

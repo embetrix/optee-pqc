@@ -5,6 +5,7 @@
 lc-root := $(abspath $(sub-dir)/../external/leancrypto)
 
 global-incdirs-y += ../include . leancrypto leancrypto/compat
+cppflags-y += -DPQC_MAX_CHUNK_SIZE=$(PQC_MAX_CHUNK_SIZE)
 # Meson writes the configured headers (lc_kyber_768.h, lc_dilithium_87.h, ...)
 # next to their component's api directory in the build tree.
 global-incdirs_ext-y += $(addprefix $(LC_BUILD)/meson/,hash/api internal/api \

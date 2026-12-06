@@ -4,12 +4,18 @@ project(optee_pqc VERSION 0.2.0 LANGUAGES C)
 option(PQC_BUILD_TA "Build the ARM32 or ARM64 OP-TEE TA using its own devkit" OFF)
 option(PQC_BUILD_CLIENT "Build the Linux libteec client" OFF)
 option(PQC_LEANCRYPTO_ASM "Enable Leancrypto AArch64 assembly/NEON (requires TA float support)" OFF)
+set(PQC_MAX_CHUNK_SIZE "16384" CACHE STRING "Maximum multipart ML-DSA chunk size in bytes (1-65536)")
 set(PQC_TA_DEV_KIT "" CACHE PATH "Matching OP-TEE export-ta_arm32 or export-ta_arm64 directory")
 set(PQC_TA_CROSS_COMPILE "" CACHE STRING "TA compiler prefix (empty selects from devkit architecture)")
 set(PQC_TEEC_ROOT "" CACHE PATH "libteec installation prefix for the Linux target")
 set(PQC_TA_INSTALL_DIR "lib/optee_armtz" CACHE STRING "TA install directory (absolute or relative to prefix)")
 
 include(GNUInstallDirs)
+
+if(NOT PQC_MAX_CHUNK_SIZE MATCHES "^[1-9][0-9]*$" OR PQC_MAX_CHUNK_SIZE GREATER 65536)
+    message(FATAL_ERROR "PQC_MAX_CHUNK_SIZE must be an integer from 1 to 65536")
+endif()
+configure_file(include/pqc_config.h.in generated/pqc_config.h @ONLY)
 
 if(PQC_BUILD_TA)
     if(NOT EXISTS "${PQC_TA_DEV_KIT}/mk/ta_dev_kit.mk")
@@ -36,6 +42,7 @@ if(PQC_BUILD_TA)
             "TA_DEV_KIT_DIR=${PQC_TA_DEV_KIT}"
             "CROSS_COMPILE=${PQC_TA_PREFIX}"
             "PQC_LEANCRYPTO_ASM=$<BOOL:${PQC_LEANCRYPTO_ASM}>"
+            "PQC_MAX_CHUNK_SIZE=${PQC_MAX_CHUNK_SIZE}"
             "O=${CMAKE_CURRENT_BINARY_DIR}/ta"
         BYPRODUCTS
             "${CMAKE_CURRENT_BINARY_DIR}/ta/leancrypto/libleancrypto-optee.a"
@@ -50,7 +57,7 @@ if(PQC_BUILD_CLIENT)
     find_path(PQC_TEEC_INCLUDE tee_client_api.h HINTS "${PQC_TEEC_ROOT}/include" REQUIRED)
     find_library(PQC_TEEC_LIBRARY teec HINTS "${PQC_TEEC_ROOT}/lib" REQUIRED)
     add_library(pqc_tz_client_lib STATIC client/pqc_tz_client.c)
-    target_include_directories(pqc_tz_client_lib PUBLIC include client "${PQC_TEEC_INCLUDE}")
+    target_include_directories(pqc_tz_client_lib PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated" include client "${PQC_TEEC_INCLUDE}")
     target_link_libraries(pqc_tz_client_lib PUBLIC "${PQC_TEEC_LIBRARY}")
     target_compile_options(pqc_tz_client_lib PRIVATE -Wall -Wextra -Werror)
     add_executable(pqc_tz_client client/main.c)
@@ -60,5 +67,6 @@ if(PQC_BUILD_CLIENT)
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
         ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
     install(FILES client/pqc_tz_client.h include/pqc_algorithms.h include/pqc_protocol.h
+        "${CMAKE_CURRENT_BINARY_DIR}/generated/pqc_config.h"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/optee-pqc")
 endif()

@@ -5,6 +5,7 @@
 BINARY = 7b1e6f40-9c32-4da8-a567-71930c4e82b6
 CFG_TEE_TA_LOG_LEVEL ?= 1
 PQC_LEANCRYPTO_ASM ?= 0
+PQC_MAX_CHUNK_SIZE ?= 16384
 # Never mix generated files with the TA sources, including for direct make.
 O ?= $(CURDIR)/../build/ta
 override O := $(shell python3 leancrypto/build.py --output-directory "$(O)")

@@ -3,6 +3,11 @@
 #define PQC_PROTOCOL_H
 #include <stddef.h>
 #include <stdint.h>
+#include <pqc_config.h>
+
+#if PQC_MAX_CHUNK_SIZE < 1 || PQC_MAX_CHUNK_SIZE > 65536
+#error "PQC_MAX_CHUNK_SIZE must be between 1 and 65536 bytes"
+#endif
 
 #define PQC_TA_UUID                                                    \
         {                                                              \
