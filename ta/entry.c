@@ -76,6 +76,9 @@ TEE_Result TA_InvokeCommandEntryPoint(void *ctx, uint32_t command,
 	if (length > PQC_MAX_REQUEST || (!params[1].memref.buffer && length) ||
 	    (!params[2].memref.buffer && size))
 		return TEE_ERROR_BAD_PARAMETERS;
+	if ((command == PQC_SIGN_UPDATE || command == PQC_VERIFY_UPDATE) &&
+	    length > PQC_MAX_CHUNK_SIZE)
+		return TEE_ERROR_BAD_PARAMETERS;
 	if (size > PQC_MAX_RESPONSE)
 		size = PQC_MAX_RESPONSE;
 	input = TEE_Malloc(length ? length : 1, TEE_MALLOC_FILL_ZERO);
