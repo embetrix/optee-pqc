@@ -7,6 +7,5 @@
         "leancrypto_revision_at_configure=@PQC_LEANCRYPTO_REVISION@\n"         \
         "compiler=@CMAKE_C_COMPILER_ID@ @CMAKE_C_COMPILER_VERSION@\n"          \
         "build_type=@CMAKE_BUILD_TYPE@\n"                                      \
-        "c_flags=@PQC_BENCH_FLAGS@ -Wall -Wextra -Werror\n"                    \
         "configured_ta_assembly=@PQC_LEANCRYPTO_ASM@"
 #endif
