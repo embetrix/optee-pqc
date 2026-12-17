@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+#ifndef PQC_BENCH_BUILD_H
+#define PQC_BENCH_BUILD_H
+#define PQC_BENCH_BUILD                                                        \
+        "project_version=@PROJECT_VERSION@\n"                                  \
+        "project_revision_at_configure=@PQC_REVISION@\n"                       \
+        "leancrypto_revision_at_configure=@PQC_LEANCRYPTO_REVISION@\n"         \
+        "compiler=@CMAKE_C_COMPILER_ID@ @CMAKE_C_COMPILER_VERSION@\n"          \
+        "build_type=@CMAKE_BUILD_TYPE@\n"                                      \
+        "c_flags=@PQC_BENCH_FLAGS@ -Wall -Wextra -Werror\n"                    \
+        "configured_ta_assembly=@PQC_LEANCRYPTO_ASM@"
+#endif

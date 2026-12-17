@@ -3,7 +3,7 @@ project(optee_pqc VERSION 0.2.0 LANGUAGES C)
 
 option(PQC_BUILD_TA "Build the ARM32 or ARM64 OP-TEE TA using its own devkit" OFF)
 option(PQC_BUILD_CLIENT "Build the Linux libteec client" OFF)
-option(PQC_BUILD_TESTS "Build target-side API tests" OFF)
+option(PQC_BUILD_TESTS "Build target-side API tests and benchmarks" OFF)
 option(PQC_LEANCRYPTO_ASM "Enable Leancrypto AArch64 assembly/NEON (requires TA float support)" OFF)
 set(PQC_MAX_CHUNK_SIZE "16384" CACHE STRING "Maximum multipart ML-DSA chunk size in bytes (1-65536)")
 set(PQC_TA_DEV_KIT "" CACHE PATH "Matching OP-TEE export-ta_arm32 or export-ta_arm64 directory")
@@ -71,11 +71,33 @@ if(PQC_BUILD_CLIENT)
     target_link_libraries(pqc_tz_client PRIVATE pqc_tz_client_lib)
     target_compile_options(pqc_tz_client PRIVATE -Wall -Wextra -Werror)
     if(PQC_BUILD_TESTS)
+        # Record the runner's build, without claiming it identifies the deployed TA.
+        set(PQC_REVISION "unknown")
+        set(PQC_LEANCRYPTO_REVISION "unknown")
+        find_package(Git QUIET)
+        if(GIT_FOUND)
+            execute_process(COMMAND "${GIT_EXECUTABLE}" describe --always --dirty
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                OUTPUT_VARIABLE PQC_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE)
+            execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/external/leancrypto"
+                OUTPUT_VARIABLE PQC_LEANCRYPTO_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE)
+        endif()
+        string(TOUPPER "${CMAKE_BUILD_TYPE}" PQC_BUILD_TYPE_UPPER)
+        set(PQC_BENCH_FLAGS "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${PQC_BUILD_TYPE_UPPER}}")
+        string(REPLACE "\\" "\\\\" PQC_BENCH_FLAGS "${PQC_BENCH_FLAGS}")
+        string(REPLACE "\"" "\\\"" PQC_BENCH_FLAGS "${PQC_BENCH_FLAGS}")
+        string(REPLACE "\n" "\\n" PQC_BENCH_FLAGS "${PQC_BENCH_FLAGS}")
+        configure_file(tests/bench_build.h.in generated/bench_build.h @ONLY)
         add_executable(pqc_tz_test tests/test.c tests/multipart.c)
-        target_link_libraries(pqc_tz_test PRIVATE pqc_tz_client_lib)
-        target_compile_options(pqc_tz_test PRIVATE -Wall -Wextra -Werror)
-        install(TARGETS pqc_tz_test RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-        install(PROGRAMS tests/pqc-tz-cli-test.sh
+        add_executable(pqc_tz_bench tests/bench.c)
+        foreach(target pqc_tz_test pqc_tz_bench)
+            target_link_libraries(${target} PRIVATE pqc_tz_client_lib)
+            target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
+        endforeach()
+        target_link_libraries(pqc_tz_bench PRIVATE m)
+        install(TARGETS pqc_tz_test pqc_tz_bench RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+        install(PROGRAMS tests/pqc-tz-cli-test.sh tests/pqc-tz-test.sh
             DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif()
     install(TARGETS pqc_tz_client pqc_tz_client_lib
