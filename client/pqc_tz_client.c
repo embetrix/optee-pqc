@@ -174,6 +174,13 @@ void pqc_close(struct pqc_tz_client *client)
 	}
 }
 
+void pqc_set_timing(struct pqc_tz_client *client, pqc_timing_callback callback,
+		    void *data)
+{
+	client->timing_callback = callback;
+	client->timing_data = data;
+}
+
 TEEC_Result pqc_call(struct pqc_tz_client *client, uint32_t command,
 		     const void *request, size_t request_len, void *response,
 		     size_t *response_len)
@@ -184,6 +191,7 @@ TEEC_Result pqc_call(struct pqc_tz_client *client, uint32_t command,
 	struct timespec start, end;
 	const char *timing_env;
 	bool timed;
+	struct pqc_timing timing = { .command = command };
 	size_t capacity;
 
 	if (client)
@@ -217,19 +225,25 @@ TEEC_Result pqc_call(struct pqc_tz_client *client, uint32_t command,
 	op.params[2].memref.parent = out;
 	op.params[2].memref.size = capacity;
 	timing_env = getenv("PQC_TZ_TIMING");
-	timed = timing_env && !strcmp(timing_env, "1") &&
+	timed = (client->timing_callback ||
+		 (timing_env && !strcmp(timing_env, "1"))) &&
 		!clock_gettime(CLOCK_MONOTONIC, &start);
 	result = TEEC_InvokeCommand(&client->session, command, &op,
 				    &client->error_origin);
 	if (timed && !clock_gettime(CLOCK_MONOTONIC, &end)) {
-		double elapsed_ms =
-			(double)(end.tv_sec - start.tv_sec) * 1000.0 +
-			(double)(end.tv_nsec - start.tv_nsec) / 1e6;
-
+		timing.valid = true;
+		timing.elapsed_ns = (uint64_t)(end.tv_sec - start.tv_sec) *
+					    UINT64_C(1000000000) +
+				    end.tv_nsec - start.tv_nsec;
+	}
+	timing.result = result;
+	if (client->timing_callback)
+		client->timing_callback(client->timing_data, &timing);
+	else if (timing.valid) {
 		fprintf(stderr,
 			"pqc_tz_client: %s invoke time: %.3f ms (result=0x%08" PRIx32
 			")\n",
-			command_name(command), elapsed_ms, result);
+			command_name(command), timing.elapsed_ns / 1e6, result);
 	}
 	if (!result && op.params[2].memref.size > capacity)
 		result = local_error(client, TEEC_ERROR_COMMUNICATION);

@@ -9,6 +9,17 @@
 #include <stdbool.h>
 #include <tee_client_api.h>
 #include "pqc_algorithms.h"
+struct pqc_timing {
+	uint32_t command;
+	TEEC_Result result;
+	uint64_t elapsed_ns;
+	bool valid;
+};
+/* Called after an invocation, outside its timed interval. Do not reenter the
+ * client from this callback. valid=false means the clock could not be read.
+ */
+typedef void (*pqc_timing_callback)(void *data,
+				    const struct pqc_timing *timing);
 struct pqc_tz_client {
 	TEEC_Context context;
 	TEEC_Session session;
@@ -17,12 +28,19 @@ struct pqc_tz_client {
 	uint32_t error_origin;
 	/* Owned reusable transfer buffers; do not copy an open client. */
 	TEEC_SharedMemory input, output;
+	pqc_timing_callback timing_callback;
+	void *timing_data;
 };
 const char *pqc_result_string(TEEC_Result result);
 const char *pqc_origin_string(uint32_t origin);
 void pqc_clear(void *buffer, size_t length);
 TEEC_Result pqc_open(struct pqc_tz_client *client);
 void pqc_close(struct pqc_tz_client *client);
+/* Set after pqc_open(); NULL disables collection. A collector takes precedence
+ * over PQC_TZ_TIMING stderr output. Local validation failures do not invoke it.
+ */
+void pqc_set_timing(struct pqc_tz_client *client, pqc_timing_callback callback,
+		    void *data);
 TEEC_Result pqc_call(struct pqc_tz_client *client, uint32_t command,
 		     const void *request, size_t request_len, void *response,
 		     size_t *response_len);
