@@ -3,11 +3,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "pqc_tz_client.h"
+#include "test.h"
 
 #define CHECK(call, expected)                                                  \
         do {                                                                   \
-                TEEC_Result actual = (call);                                   \
+                TEEC_Result actual;                                            \
+                if (test_signal)                                               \
+                        goto out;                                              \
+                actual = (call);                                               \
                 if (actual != (expected)) {                                    \
                         fprintf(stderr,                                        \
                                 "line %d: %s: 0x%08x, expected 0x%08x\n",      \
@@ -24,6 +27,8 @@ static TEEC_Result feed(struct pqc_tz_client *client, bool signing,
 		size_t n = length < chunk ? length : chunk;
 		TEEC_Result result;
 
+		if (test_signal)
+			return TEEC_ERROR_CANCEL;
 		if (n > PQC_MAX_CHUNK_SIZE)
 			n = PQC_MAX_CHUNK_SIZE;
 		result = signing ? pqc_sign_update(client, message, n)
@@ -45,7 +50,7 @@ static TEEC_Result raw(struct pqc_tz_client *client, uint32_t command,
 	return pqc_call(client, command, input, length, NULL, &size);
 }
 
-static int test_algorithm(uint32_t algorithm)
+int test_multipart(uint32_t algorithm)
 {
 	struct pqc_tz_client a = { 0 }, b = { 0 };
 	uint8_t id[PQC_ID_SIZE], pk[PQC_MAX_PK_SIZE],
@@ -140,6 +145,28 @@ static int test_algorithm(uint32_t algorithm)
 		CHECK(pqc_verify_final(&b, sig, sig_len), TEEC_ERROR_BAD_STATE);
 	}
 
+	/* Boundaries follow the configured chunk size, including builds where
+	 * two chunks exceed the one-shot API limit. */
+	const size_t boundaries[] = {
+		PQC_MAX_CHUNK_SIZE - 1, PQC_MAX_CHUNK_SIZE,
+		PQC_MAX_CHUNK_SIZE + 1, 2 * PQC_MAX_CHUNK_SIZE - 1,
+		2 * PQC_MAX_CHUNK_SIZE, 2 * PQC_MAX_CHUNK_SIZE + 1,
+	};
+	for (size_t i = 0; i < sizeof(boundaries) / sizeof(boundaries[0]);
+	     i++) {
+		size_t length = boundaries[i];
+		CHECK(pqc_sign_init(&a, id, NULL, 0), TEEC_SUCCESS);
+		CHECK(feed(&a, true, message, length, PQC_MAX_CHUNK_SIZE),
+		      TEEC_SUCCESS);
+		sig_len = sizeof(sig);
+		CHECK(pqc_sign_final(&a, sig, &sig_len), TEEC_SUCCESS);
+		CHECK(pqc_verify_init(&b, algorithm, pk, pk_len, NULL, 0),
+		      TEEC_SUCCESS);
+		CHECK(feed(&b, false, message, length, PQC_MAX_CHUNK_SIZE),
+		      TEEC_SUCCESS);
+		CHECK(pqc_verify_final(&b, sig, sig_len), TEEC_SUCCESS);
+	}
+
 	/* Interleaved sessions and messages larger than the one-shot limit. */
 	CHECK(pqc_sign_init(&a, id, saved_context, sizeof(saved_context)),
 	      TEEC_SUCCESS);
@@ -223,14 +250,4 @@ out:
 	printf("%s: %s multipart ML-DSA\n", status ? "FAIL" : "PASS",
 	       pqc_algorithm(algorithm)->name);
 	return status;
-}
-
-int main(void)
-{
-	const uint32_t algorithms[] = { PQC_MLDSA44, PQC_MLDSA65, PQC_MLDSA87 };
-
-	for (size_t i = 0; i < sizeof(algorithms) / sizeof(algorithms[0]); i++)
-		if (test_algorithm(algorithms[i]))
-			return EXIT_FAILURE;
-	return EXIT_SUCCESS;
 }
