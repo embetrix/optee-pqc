@@ -9,12 +9,12 @@
 #error "PQC_MAX_CHUNK_SIZE must be between 1 and 65536 bytes"
 #endif
 
-#define PQC_TA_UUID                                                    \
-        {                                                              \
-                0x7b1e6f40, 0x9c32, 0x4da8,                            \
-                {                                                      \
-                        0xa5, 0x67, 0x71, 0x93, 0x0c, 0x4e, 0x82, 0xb6 \
-                }                                                      \
+#define PQC_TA_UUID                                                            \
+        {                                                                      \
+                0x7b1e6f40, 0x9c32, 0x4da8,                                    \
+                {                                                              \
+                        0xa5, 0x67, 0x71, 0x93, 0x0c, 0x4e, 0x82, 0xb6         \
+                }                                                              \
         }
 #define PQC_TA_UUID_STRING "7b1e6f40-9c32-4da8-a567-71930c4e82b6"
 #define PQC_VERSION 1u
@@ -43,9 +43,9 @@
 #define PQC_MAX_CONTEXT 255u
 #define PQC_LIST_ENTRY_SIZE 20u
 #define PQC_LIST_PAGE_SIZE (16u * PQC_LIST_ENTRY_SIZE)
-#define PQC_MAX_REQUEST                                                   \
-	(4u + PQC_MAX_PK_SIZE + PQC_MAX_SIG_SIZE + 8u + PQC_MAX_CONTEXT + \
-	 PQC_MAX_MESSAGE)
+#define PQC_MAX_REQUEST                                                        \
+        (4u + PQC_MAX_PK_SIZE + PQC_MAX_SIG_SIZE + 8u + PQC_MAX_CONTEXT +      \
+         PQC_MAX_MESSAGE)
 #define PQC_MAX_RESPONSE PQC_MAX_SIG_SIZE
 
 enum pqc_command {

@@ -21,9 +21,9 @@
 
 /* TA_CreateEntryPoint calls lc_init(); no ELF constructors are needed. */
 #undef LC_CONSTRUCTOR
-#define LC_CONSTRUCTOR(func, priority) \
-	void func(void);               \
-	void func(void)
+#define LC_CONSTRUCTOR(func, priority)                                         \
+        void func(void);                                                       \
+        void func(void)
 
 #endif /* !__ASSEMBLER__ */
 #endif

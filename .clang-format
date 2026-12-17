@@ -14,7 +14,9 @@ AllowShortBlocksOnASingleLine: Never
 AllowShortCaseLabelsOnASingleLine: false
 AlignAfterOpenBracket: Align
 AlignOperands: Align
-AlignEscapedNewlines: Left
+AlignEscapedNewlines: Right
+# Preserve space-only macro bodies so backslashes align at any editor tab width.
+SkipMacroDefinitionBody: true
 AlignTrailingComments: Never
 BreakBeforeBinaryOperators: None
 BreakStringLiterals: false
